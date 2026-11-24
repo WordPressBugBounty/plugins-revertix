@@ -8,8 +8,11 @@
  *
  * This class walks values recursively: when it meets a serialized string it
  * unserializes, replaces inside the live structure, then re-serializes - so the
- * length prefixes are always recomputed correctly. Arrays and objects are
- * traversed; plain strings get a normal replace.
+ * length prefixes are always recomputed correctly. Arrays are traversed and
+ * plain strings get a normal replace. Objects are never instantiated: serialized
+ * data is unserialized with allowed_classes => false, and any object found is
+ * returned exactly as received (re-serialized byte-for-byte), never cloned or
+ * rebuilt.
  *
  * @package Revertix
  */
@@ -36,7 +39,9 @@ class Revertix_Search_Replace {
 		try {
 			if ( is_string( $data ) && '' !== $data && is_serialized( $data ) ) {
 				// Re-serialize after replacing inside the live structure.
-				$unserialized = @unserialize( $data ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+				// Database content is attacker-controllable, so real classes must
+				// never be instantiated (no __wakeup/__destruct gadget chains).
+				$unserialized = @unserialize( $data, array( 'allowed_classes' => false ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 				// is_serialized() already vetted this; guard the rare false case.
 				if ( false !== $unserialized || 'b:0;' === trim( $data ) ) {
 					$data = self::apply( $unserialized, $search, $replace, true );
@@ -52,15 +57,7 @@ class Revertix_Search_Replace {
 				}
 				$data = $result;
 			} elseif ( is_object( $data ) ) {
-				if ( $data instanceof __PHP_Incomplete_Class ) {
-					// Unknown class - don't touch; re-serialize as-is below.
-					return $serialised ? serialize( $data ) : $data;
-				}
-				$clone = clone $data;
-				foreach ( get_object_vars( $clone ) as $key => $value ) {
-					$clone->$key = self::apply( $value, $search, $replace, false );
-				}
-				$data = $clone;
+				return $serialised ? serialize( $data ) : $data;
 			} elseif ( is_string( $data ) ) {
 				$data = str_replace( $search, $replace, $data );
 			}
@@ -68,7 +65,7 @@ class Revertix_Search_Replace {
 			if ( $serialised ) {
 				return serialize( $data );
 			}
-		} catch ( Exception $e ) {
+		} catch ( \Throwable $e ) {
 			// On any failure, leave the value untouched to avoid corruption.
 			return $serialised ? serialize( $data ) : $data;
 		}

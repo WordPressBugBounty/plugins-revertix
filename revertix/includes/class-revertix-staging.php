@@ -237,7 +237,7 @@ class Revertix_Staging {
 
 			$raw = $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s LIMIT 1', $table, 'revertix_settings' ) );
 
-			$current = ( null !== $raw ) ? maybe_unserialize( $raw ) : array();
+			$current = ( null !== $raw ) ? ( is_serialized( $raw ) ? @unserialize( $raw, array( 'allowed_classes' => false ) ) : $raw ) : array(); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 			if ( ! is_array( $current ) ) {
 				$current = array();
 			}

@@ -5,7 +5,7 @@ Tags: backup, migration, staging, clone, restore
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -163,6 +163,11 @@ While Revertix is built to be safe - it takes an automatic safety backup before 
 Always keep your own independent, off-site backups, and test major operations (imports, restores, migrations) on a staging copy before running them on a live site. The Software is provided "AS IS", without warranty of any kind, as set out in the GNU General Public License under which it is distributed.
 
 == Changelog ==
+
+= 1.0.4 =
+* **Security:** fixed a PHP Object Injection vulnerability. Text stored in the database by anyone, including an anonymous visitor's comment, could be turned into a live PHP object when a staging site was created, a package was imported or (with Revertix PRO) a push/pull ran. Revertix now serialized data without ever creating objects from it.
+* **Changed:** values stored as PHP objects are now copied exactly as they are, so a site URL saved inside an object (rare - WordPress itself stores these as arrays) is no longer rewritten. Arrays, plain text and serialized string lengths are updated as before.
+**Release date: November 23, 2026**
 
 = 1.0.3 =
 * **Added:** Rollback can now switch WordPress itself to an earlier release (or back up to a newer one), through WordPress' own updater. Automatic WordPress updates can be paused so the site stays on the version you chose.
