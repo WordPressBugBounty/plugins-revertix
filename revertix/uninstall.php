@@ -31,6 +31,8 @@ global $wpdb;
  * the plugin leaves staging sites, backups and settings untouched.
  */
 wp_clear_scheduled_hook( 'revertix_prune_log' );
+// Background runs of AI-started jobs (each event carries its job id).
+wp_unschedule_hook( 'revertix_ai_run_job' );
 
 $revertix_settings = get_option( 'revertix_settings', array() );
 if ( ! is_array( $revertix_settings ) || empty( $revertix_settings['remove_data_on_uninstall'] ) ) {
@@ -132,6 +134,7 @@ $revertix_options = array(
 	'revertix_shares',
 	'revertix_import_running',
 	'revertix_core_pin',
+	'revertix_ai_jobs',
 );
 delete_transient( 'revertix_core_versions1' );
 foreach ( $revertix_options as $revertix_option ) {

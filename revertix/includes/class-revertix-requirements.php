@@ -78,6 +78,20 @@ class Revertix_Requirements {
 	}
 
 	/**
+	 * The first reason heavy operations cannot run here, or '' when ready.
+	 *
+	 * @return string
+	 */
+	public static function first_problem() {
+		$problems = self::check();
+		if ( empty( $problems ) ) {
+			return '';
+		}
+		$first = reset( $problems );
+		return (string) $first['message'];
+	}
+
+	/**
 	 * Show an admin notice on Revertix screens if anything is wrong.
 	 */
 	public static function maybe_admin_notice() {

@@ -95,10 +95,9 @@ class Revertix_Ajax {
 	 * Call this only from handlers that actually create/read packages.
 	 */
 	protected function require_environment() {
-		$problems = Revertix_Requirements::check();
-		if ( ! empty( $problems ) ) {
-			$first = reset( $problems );
-			wp_send_json_error( array( 'message' => $first['message'] ), 400 );
+		$problem = Revertix_Requirements::first_problem();
+		if ( '' !== $problem ) {
+			wp_send_json_error( array( 'message' => $problem ), 400 );
 		}
 	}
 
@@ -140,17 +139,7 @@ class Revertix_Ajax {
 
 		// Simple export: everything.
 		if ( ! $advanced ) {
-			return array(
-				'include_db'    => true,
-				'tables'        => array(),
-				'include_files' => true,
-				'file_areas'    => array_keys( Revertix_Filesystem::file_areas( 'export' ) ),
-				'exclude_names' => array(),
-				'plugins_mode'  => 'all',
-				'plugins'       => array(),
-				'themes_mode'   => 'all',
-				'themes'        => array(),
-			);
+			return Revertix_Export_Job::full_args();
 		}
 
 		$include_db    = isset( $_POST['include_db'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['include_db'] ) );
@@ -380,10 +369,7 @@ class Revertix_Ajax {
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( '' !== $id ) {
-			Revertix_Filesystem::delete_tree(
-				Revertix_Storage::sub_dir( 'tmp' ) . $id,
-				Revertix_Storage::sub_dir( 'tmp' )
-			);
+			Revertix_Job::cancel( $id );
 		}
 
 		wp_send_json_success( array( 'cancelled' => true ) );
@@ -405,18 +391,7 @@ class Revertix_Ajax {
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		// The name becomes the subdirectory/URL slug (stage, stage1, … by default).
-		$slug = Revertix_Staging::make_slug( $name );
-		if ( '' === $name ) {
-			$name = $slug;
-		}
-
-		$job = Revertix_Staging_Job::create(
-			array(
-				'slug'       => $slug,
-				'name'       => $name,
-				'created_by' => $this->current_user_login(),
-			)
-		);
+		$job = Revertix_Staging::start( $name, $this->current_user_login() );
 
 		wp_send_json_success( $this->start_response( $job ) );
 	}
@@ -517,24 +492,10 @@ class Revertix_Ajax {
 			}
 		} else {
 			// Safety/default backup: a complete snapshot of the whole site.
-			$args = array(
-				'include_db'    => true,
-				'include_files' => true,
-				'file_areas'    => array_keys( Revertix_Filesystem::file_areas( 'backup' ) ),
-			);
+			$args = Revertix_Backup::full_parts();
 		}
 
-		$job = Revertix_Export_Job::create(
-			array(
-				'include_db'    => ! empty( $args['include_db'] ),
-				'tables'        => array(),
-				'include_files' => ! empty( $args['file_areas'] ),
-				'file_areas'    => $args['file_areas'],
-				'store'         => 'backup',
-				'label'         => $name,
-				'safety'        => $safety,
-			)
-		);
+		$job = Revertix_Backup::start( $name, $args, $safety );
 
 		wp_send_json_success( $this->start_response( $job ) );
 	}
@@ -698,6 +659,8 @@ class Revertix_Ajax {
 			'notify_email_status'      => ! empty( $_POST['notify_email_status'] ),
 			'notify_email_html'        => ! empty( $_POST['notify_email_html'] ),
 			'notify_email_address'     => isset( $_POST['notify_email_address'] ) ? sanitize_text_field( wp_unslash( $_POST['notify_email_address'] ) ) : null,
+			'ai_read'                  => isset( $_POST['ai_read'] ) ? '1' === sanitize_text_field( wp_unslash( $_POST['ai_read'] ) ) : null,
+			'ai_actions'               => isset( $_POST['ai_actions'] ) ? '1' === sanitize_text_field( wp_unslash( $_POST['ai_actions'] ) ) : null,
 		);
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
@@ -716,7 +679,13 @@ class Revertix_Ajax {
 		// only on staging copies created afterwards.
 		Revertix_Staging::propagate_settings( $saved );
 
-		Revertix_Log::info( 'Settings updated.' );
+		Revertix_Log::info(
+			'Settings updated.',
+			array(
+				'ai_read'    => ! empty( $saved['ai_read'] ),
+				'ai_actions' => ! empty( $saved['ai_actions'] ),
+			)
+		);
 
 		wp_send_json_success( $saved );
 	}

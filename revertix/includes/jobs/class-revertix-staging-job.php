@@ -197,7 +197,10 @@ class Revertix_Staging_Job extends Revertix_Job {
 			$extra
 		);
 
-		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! fclose( $fh ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			$this->fail( __( 'Could not write the file index.', 'revertix' ) );
+			return;
+		}
 
 		$this->state['data']['scan_stack']   = $result['stack'];
 		$this->state['data']['files_total'] += $result['files'];

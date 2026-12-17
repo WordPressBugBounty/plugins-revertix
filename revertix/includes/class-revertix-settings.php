@@ -55,6 +55,8 @@ class Revertix_Settings {
 
 			// Uninstall.
 			'remove_data_on_uninstall' => false,
+			'ai_read'                  => false,    // Let AI assistants read Revertix information (WP 6.9+).
+			'ai_actions'               => false,    // ...and start backups, exports and staging sites.
 		);
 	}
 
@@ -114,6 +116,12 @@ class Revertix_Settings {
 		}
 		$out['staging_disable_auth']     = ! empty( $input['staging_disable_auth'] );
 		$out['remove_data_on_uninstall'] = ! empty( $input['remove_data_on_uninstall'] );
+
+		// AI assistants - both off by default; starting operations needs reading.
+		if ( array_key_exists( 'ai_read', $input ) ) {
+			$out['ai_read']    = ! empty( $input['ai_read'] );
+			$out['ai_actions'] = $out['ai_read'] && ! empty( $input['ai_actions'] );
+		}
 
 		// Notifications - free + Pro, off by default.
 		$out['notify_email_errors']   = ! empty( $input['notify_email_errors'] );

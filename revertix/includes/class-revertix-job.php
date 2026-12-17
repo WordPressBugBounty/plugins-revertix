@@ -61,6 +61,13 @@ abstract class Revertix_Job {
 	protected $shutdown_registered = false;
 
 	/**
+	 * Open handle holding this job's run lock, while run() works on it.
+	 *
+	 * @var resource|null
+	 */
+	protected $lock_handle = null;
+
+	/**
 	 * Map of job "type" => class name, so a job can be reloaded by id alone.
 	 *
 	 * @return array<string,string>
@@ -254,6 +261,33 @@ abstract class Revertix_Job {
 			return $this->public_status();
 		}
 
+		if ( ! is_dir( $this->dir() ) || $this->cancel_requested() ) {
+			return $this->cancelled_status();
+		}
+
+		// Only one request may work on a job at a time. Two at once would both
+		// read the same state and do the same slice of work twice (rows dumped
+		// twice, files copied twice). This matters as soon as a job can be
+		// driven by more than the browser - a background run, an AI assistant.
+		if ( ! $this->acquire_lock() ) {
+			$this->reload();
+			$status         = $this->public_status();
+			$status['busy'] = true;
+			return $status;
+		}
+
+		// The request that held the lock may have moved the job on (or ended it)
+		// since this object was loaded: always continue from the saved state.
+		$this->reload();
+		if ( ! is_dir( $this->dir() ) || $this->cancel_requested() ) {
+			$this->release_lock();
+			return $this->cancelled_status(); // Cancelled while this request waited.
+		}
+		if ( self::STATUS_RUNNING !== $this->state['status'] ) {
+			$this->release_lock();
+			return $this->public_status();
+		}
+
 		if ( null === $budget ) {
 			// A short per-request slice keeps two things healthy:
 			//  - progress is visible: the browser polls between slices, so even a
@@ -289,8 +323,110 @@ abstract class Revertix_Job {
 		}
 
 		$this->save();
+		$this->release_lock();
 
 		return $this->public_status();
+	}
+
+	/**
+	 * Take this job's run lock, waiting a few seconds if another request holds it.
+	 *
+	 * The lock is an flock() on a file in the job's folder, so the operating
+	 * system drops it the moment the holding request ends - even on a fatal error
+	 * or a timeout. A lock can therefore never be left behind to block a job.
+	 * Where locking is not available (some network filesystems) the job runs as
+	 * it always did, unlocked.
+	 *
+	 * @return bool False only when another request is working on the job.
+	 */
+	protected function acquire_lock() {
+		if ( null !== $this->lock_handle ) {
+			return true;
+		}
+
+		if ( ! function_exists( 'flock' ) || ! is_dir( $this->dir() ) ) {
+			return true;
+		}
+
+		$fh = @fopen( $this->dir() . '.lock', 'c' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		if ( false === $fh ) {
+			return true;
+		}
+
+		/**
+		 * Filter how long (seconds) a request waits for a job another request is
+		 * working on, before it reports the job as busy.
+		 *
+		 * @param float $wait Seconds.
+		 */
+		$until = microtime( true ) + (float) apply_filters( 'revertix_job_lock_wait', 3.0 );
+
+		do {
+			$would_block = 0;
+			if ( flock( $fh, LOCK_EX | LOCK_NB, $would_block ) ) {
+				$this->lock_handle = $fh;
+				return true;
+			}
+			if ( ! $would_block ) {
+				// Not "someone else has it" but "cannot lock here": run unlocked.
+				fclose( $fh );
+				return true;
+			}
+			usleep( 200000 );
+		} while ( microtime( true ) < $until );
+
+		fclose( $fh );
+
+		Revertix_Log::debug( 'Job tick skipped: another request is working on this job.', array( 'job' => $this->id ) );
+
+		return false;
+	}
+
+	/**
+	 * Status of a job whose working folder is gone (it was cancelled). Nothing
+	 * is saved: there is nothing left to save into.
+	 *
+	 * @return array Public status.
+	 */
+	protected function cancelled_status() {
+		$this->state['status']  = self::STATUS_ERROR;
+		$this->state['message'] = __( 'This operation was cancelled.', 'revertix' );
+		return $this->public_status();
+	}
+
+	/**
+	 * Whether cancel() has asked this job to stop.
+	 *
+	 * @return bool
+	 */
+	protected function cancel_requested() {
+		return is_file( $this->dir() . '.cancel' );
+	}
+
+	/**
+	 * Release the run lock taken by acquire_lock().
+	 */
+	protected function release_lock() {
+		if ( null === $this->lock_handle ) {
+			return;
+		}
+		flock( $this->lock_handle, LOCK_UN );
+		fclose( $this->lock_handle );
+		$this->lock_handle = null;
+	}
+
+	/**
+	 * Re-read the saved state, so work continues from what is on disk.
+	 */
+	protected function reload() {
+		$file = $this->dir() . 'state.json';
+		if ( ! is_file( $file ) ) {
+			return;
+		}
+		$state = json_decode( (string) file_get_contents( $file ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( is_array( $state ) && ! empty( $state['type'] ) ) {
+			$this->state = $state;
+		}
 	}
 
 	/**
@@ -450,15 +586,92 @@ abstract class Revertix_Job {
 
 	/**
 	 * Persist state to disk (atomic write).
+	 *
+	 * The new state goes to a temporary file first and only replaces state.json
+	 * once it is complete, so a failed write (a full disk) can never leave the
+	 * job with a truncated or empty state.
+	 *
+	 * @return bool Whether the state was saved.
 	 */
 	public function save() {
 		$this->state['updated'] = time();
 
+		// A finished job may already have removed its working folder (staging and
+		// comparisons tidy up after themselves): nothing left to save into.
+		if ( ! is_dir( $this->dir() ) ) {
+			return false;
+		}
+
 		$file = $this->dir() . 'state.json';
 		$tmp  = $file . '.' . wp_generate_password( 6, false, false ) . '.tmp';
+		$json = (string) wp_json_encode( $this->state );
 
-		file_put_contents( $tmp, wp_json_encode( $this->state ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		@rename( $tmp, $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		$written = file_put_contents( $tmp, $json ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( strlen( $json ) !== $written || ! @rename( $tmp, $file ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			Revertix_Log::error(
+				'Could not save the job state. Check that there is enough free disk space.',
+				array(
+					'job'   => $this->id,
+					'stage' => isset( $this->state['stage'] ) ? $this->state['stage'] : '',
+				)
+			);
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Cancel a job: remove its working folder.
+	 *
+	 * First a ".cancel" marker is left in the folder, so no request starts a
+	 * new slice of work. When another request is in the middle of one right now
+	 * (a background run, a second browser tab), wait for it to finish that slice,
+	 * so the folder is not pulled away in the middle of a write. Every request
+	 * that comes later finds the marker or the folder gone and stops.
+	 *
+	 * @param string $id Job id.
+	 * @return bool False for an invalid id.
+	 */
+	public static function cancel( $id ) {
+		$id = self::sanitize_id( $id );
+		if ( '' === $id ) {
+			return false;
+		}
+
+		$dir = Revertix_Storage::sub_dir( 'tmp' ) . $id;
+		$fh  = false;
+		if ( is_dir( $dir ) ) {
+			@touch( trailingslashit( $dir ) . '.cancel' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( function_exists( 'flock' ) ) {
+				$fh = @fopen( trailingslashit( $dir ) . '.lock', 'c' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			}
+		}
+		if ( false !== $fh ) {
+			/**
+			 * Filter how long (seconds) a cancel waits for a request that is
+			 * working on the job to finish its current slice.
+			 *
+			 * @param float $wait Seconds.
+			 */
+			$until = microtime( true ) + (float) apply_filters( 'revertix_job_cancel_wait', 15.0 );
+			do {
+				$would_block = 0;
+				if ( flock( $fh, LOCK_EX | LOCK_NB, $would_block ) || ! $would_block ) {
+					break;
+				}
+				usleep( 200000 );
+			} while ( microtime( true ) < $until );
+		}
+
+		Revertix_Filesystem::delete_tree( $dir, Revertix_Storage::sub_dir( 'tmp' ) );
+
+		if ( false !== $fh ) {
+			fclose( $fh ); // Also drops the lock.
+		}
+
+		return true;
 	}
 
 	/**

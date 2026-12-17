@@ -294,6 +294,199 @@ $sel_roles = is_array( $s['staging_access_roles'] ) ? $s['staging_access_roles']
 			</fieldset>
 		</section>
 
+		<!-- AI assistants -->
+		<?php
+		$ai_api        = Revertix_Abilities::api_available();
+		$ai_on_staging = class_exists( 'Revertix_Admin_Bar' ) && Revertix_Admin_Bar::is_staging();
+		$ai_mcp        = defined( 'WP_MCP_VERSION' );
+		$ai_endpoint   = rest_url( 'mcp/mcp-adapter-default-server' );
+		$ai_user       = wp_get_current_user();
+		$ai_login      = ( $ai_user && $ai_user->exists() ) ? $ai_user->user_login : 'admin';
+		$ai_app_pw     = function_exists( 'wp_is_application_passwords_available' ) && wp_is_application_passwords_available();
+		$ai_server     = 'revertix-' . sanitize_key( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+
+		$ai_password = 'xxxx xxxx xxxx xxxx xxxx xxxx';
+		$ai_package  = '@automattic/mcp-wordpress-remote@latest';
+		$ai_env      = array(
+			'WP_API_URL'      => $ai_endpoint,
+			'WP_API_USERNAME' => $ai_login,
+			'WP_API_PASSWORD' => $ai_password,
+		);
+		$ai_stdio    = array(
+			'command' => 'npx',
+			'args'    => array( '-y', $ai_package ),
+			'env'     => $ai_env,
+		);
+		$ai_json     = static function ( $data ) {
+			return (string) wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
+		};
+		// The same block works in every app that uses the "mcpServers" format.
+		$ai_mcp_servers = $ai_json( array( 'mcpServers' => array( $ai_server => $ai_stdio ) ) );
+
+		// How to add the site to each AI app. 'where' says where the code goes.
+		$ai_apps = array(
+			'claude-code'    => array(
+				'label' => __( 'Claude Code', 'revertix' ),
+				'where' => __( 'Run in a terminal:', 'revertix' ),
+				'code'  => 'claude mcp add ' . $ai_server
+					. ' -e "WP_API_URL=' . $ai_endpoint . '"'
+					. ' -e "WP_API_USERNAME=' . $ai_login . '"'
+					. ' -e "WP_API_PASSWORD=' . $ai_password . '"'
+					. ' -- npx -y ' . $ai_package,
+			),
+			'claude-desktop' => array(
+				'label' => __( 'Claude Desktop', 'revertix' ),
+				'where' => __( 'Open Settings › Developer › Edit Config and add this to the file (merge it with any "mcpServers" already there), then restart Claude Desktop:', 'revertix' ),
+				'code'  => $ai_mcp_servers,
+			),
+			'codex'          => array(
+				'label' => __( 'OpenAI Codex', 'revertix' ),
+				'where' => __( 'Run in a terminal (Codex CLI; the Codex IDE extension uses the same settings):', 'revertix' ),
+				'code'  => 'codex mcp add ' . $ai_server
+					. ' --env "WP_API_URL=' . $ai_endpoint . '"'
+					. ' --env "WP_API_USERNAME=' . $ai_login . '"'
+					. ' --env "WP_API_PASSWORD=' . $ai_password . '"'
+					. ' -- npx -y ' . $ai_package,
+			),
+			'cursor'         => array(
+				'label' => __( 'Cursor', 'revertix' ),
+				'where' => __( 'Open Cursor Settings › MCP › Add new global MCP server (the file ~/.cursor/mcp.json) and add:', 'revertix' ),
+				'code'  => $ai_mcp_servers,
+			),
+			'vscode'         => array(
+				'label' => __( 'VS Code (GitHub Copilot)', 'revertix' ),
+				'where' => __( 'Open the Command Palette, run "MCP: Open User Configuration" and add this to the file, then use Copilot Chat in Agent mode:', 'revertix' ),
+				'code'  => $ai_json(
+					array(
+						'servers' => array(
+							$ai_server => array_merge( array( 'type' => 'stdio' ), $ai_stdio ),
+						),
+					)
+				),
+			),
+			'windsurf'       => array(
+				'label' => __( 'Windsurf', 'revertix' ),
+				'where' => __( 'Open Windsurf Settings › Cascade › MCP servers › View raw config (the file ~/.codeium/windsurf/mcp_config.json) and add:', 'revertix' ),
+				'code'  => $ai_mcp_servers,
+			),
+			'gemini-cli'     => array(
+				'label' => __( 'Gemini CLI', 'revertix' ),
+				'where' => __( 'Add this to ~/.gemini/settings.json (merge it with what is already there), then check it with /mcp:', 'revertix' ),
+				'code'  => $ai_mcp_servers,
+			),
+			'other'          => array(
+				'label' => __( 'Other MCP apps', 'revertix' ),
+				'where' => __( 'Any app that can start a local (stdio) MCP server works the same way: run the command below with these three environment variables. Most apps accept the "mcpServers" block shown for Claude Desktop.', 'revertix' ),
+				'code'  => 'npx -y ' . $ai_package . "\n\n"
+					. 'WP_API_URL=' . $ai_endpoint . "\n"
+					. 'WP_API_USERNAME=' . $ai_login . "\n"
+					. 'WP_API_PASSWORD=' . $ai_password,
+			),
+		);
+		?>
+		<section class="revertix-card" id="revertix-ai">
+			<div class="revertix-card__head">
+				<h2 class="revertix-card__title"><?php esc_html_e( 'AI assistants', 'revertix' ); ?></h2>
+			</div>
+			<p class="revertix-card__desc">
+				<?php esc_html_e( 'Let AI assistants such as Claude, OpenAI Codex or GitHub Copilot work with Revertix through the WordPress Abilities API: ask for your backups or the status of the site, or have a backup made and be told when it is done.', 'revertix' ); ?>
+			</p>
+
+			<?php if ( ! $ai_api ) : ?>
+				<p class="revertix-hint revertix-hint--warn">
+					<?php
+					printf(
+						/* translators: %s: current WordPress version. */
+						esc_html__( 'Needs WordPress 6.9 or newer (this site runs %s). Everything else in Revertix works as usual.', 'revertix' ),
+						esc_html( (string) get_bloginfo( 'version' ) )
+					);
+					?>
+				</p>
+			<?php endif; ?>
+
+			<fieldset class="revertix-set-fieldset">
+				<legend class="revertix-field__label"><?php esc_html_e( 'What AI assistants may do', 'revertix' ); ?></legend>
+
+				<label class="revertix-toggle">
+					<input type="checkbox" id="revertix-set-ai-read" name="ai_read" <?php checked( ! empty( $s['ai_read'] ) ); ?> <?php disabled( ! $ai_api ); ?> />
+					<span><?php esc_html_e( 'Read Revertix information: backups, migration packages, staging sites, system status and the log', 'revertix' ); ?></span>
+				</label>
+				<label class="revertix-toggle">
+					<input type="checkbox" id="revertix-set-ai-actions" name="ai_actions" <?php checked( ! empty( $s['ai_actions'] ) && ! empty( $s['ai_read'] ) ); ?> <?php disabled( ! $ai_api || empty( $s['ai_read'] ) ); ?> />
+					<span><?php esc_html_e( 'Also start new backups, migration packages and staging sites', 'revertix' ); ?></span>
+				</label>
+
+				<p class="revertix-hint">
+					<?php esc_html_e( 'AI assistants can never restore, import, delete, roll back, push to live, change settings or create download links. They run one operation at a time, at most 10 a day, and only when there is enough free disk space. Switching these options off also stops what an assistant already started. Only administrators can use these abilities, and every use is written to the Revertix log.', 'revertix' ); ?>
+				</p>
+				<?php if ( $ai_on_staging ) : ?>
+					<p class="revertix-hint revertix-hint--info">
+						<?php esc_html_e( 'This is a staging site: AI assistants can only read information here.', 'revertix' ); ?>
+					</p>
+				<?php endif; ?>
+			</fieldset>
+
+			<?php if ( $ai_api ) : ?>
+				<details class="revertix-ai-connect" <?php echo ( ! empty( $s['ai_read'] ) && ! $ai_mcp ) ? 'open' : ''; ?>>
+					<summary class="revertix-field__label"><?php esc_html_e( 'How to connect an AI app (Claude, OpenAI Codex, Cursor, VS Code, Gemini CLI and more)', 'revertix' ); ?></summary>
+
+					<ol class="revertix-ai-steps">
+						<li>
+							<?php if ( $ai_mcp ) : ?>
+								<span class="revertix-badge"><?php esc_html_e( 'Done', 'revertix' ); ?></span>
+								<?php esc_html_e( 'The official MCP Adapter plugin is active.', 'revertix' ); ?>
+							<?php else : ?>
+								<?php esc_html_e( 'Install and activate the official MCP Adapter plugin (by WordPress.org). It connects AI assistants to WordPress.', 'revertix' ); ?>
+								<?php if ( current_user_can( 'install_plugins' ) ) : ?>
+									<a href="<?php echo esc_url( admin_url( 'plugin-install.php?s=mcp-adapter&tab=search&type=term' ) ); ?>"><?php esc_html_e( 'Find it in Plugins › Add New', 'revertix' ); ?></a>
+								<?php endif; ?>
+							<?php endif; ?>
+						</li>
+						<li>
+							<?php esc_html_e( 'Switch on "Read Revertix information" above (and, if you want, starting backups) and save.', 'revertix' ); ?>
+						</li>
+						<li>
+							<?php esc_html_e( 'Create an Application Password for your user: it is what the AI app signs in with. Your normal password is never used.', 'revertix' ); ?>
+							<?php if ( $ai_app_pw ) : ?>
+								<a href="<?php echo esc_url( admin_url( 'profile.php#application-passwords-section' ) ); ?>"><?php esc_html_e( 'Users › Profile › Application Passwords', 'revertix' ); ?></a>
+							<?php else : ?>
+								<span class="revertix-hint--error"><?php esc_html_e( 'Application Passwords are not available on this site (WordPress offers them only over HTTPS).', 'revertix' ); ?></span>
+							<?php endif; ?>
+						</li>
+						<li>
+							<?php esc_html_e( 'Add the site to your AI app, with the Application Password in place of the x-es. Every app below needs Node.js 18 or newer on your computer.', 'revertix' ); ?>
+							<div class="revertix-ai-apps">
+								<div class="revertix-ai-tabs" role="tablist" aria-label="<?php esc_attr_e( 'AI app', 'revertix' ); ?>" hidden>
+									<?php foreach ( $ai_apps as $ai_key => $ai_app ) : ?>
+										<button type="button" class="revertix-ai-tab" role="tab" id="revertix-ai-tab-<?php echo esc_attr( $ai_key ); ?>" aria-controls="revertix-ai-panel-<?php echo esc_attr( $ai_key ); ?>" aria-selected="false" data-revertix-ai-app="<?php echo esc_attr( $ai_key ); ?>"><?php echo esc_html( $ai_app['label'] ); ?></button>
+									<?php endforeach; ?>
+								</div>
+								<?php foreach ( $ai_apps as $ai_key => $ai_app ) : ?>
+									<div class="revertix-ai-panel" role="tabpanel" id="revertix-ai-panel-<?php echo esc_attr( $ai_key ); ?>" aria-labelledby="revertix-ai-tab-<?php echo esc_attr( $ai_key ); ?>" data-revertix-ai-panel="<?php echo esc_attr( $ai_key ); ?>">
+										<p class="revertix-ai-label"><strong><?php echo esc_html( $ai_app['label'] ); ?></strong> - <?php echo esc_html( $ai_app['where'] ); ?></p>
+										<div class="revertix-ai-code">
+											<pre><code><?php echo esc_html( $ai_app['code'] ); ?></code></pre>
+											<button type="button" class="revertix-btn revertix-btn--ghost revertix-btn--sm" data-revertix-copy="<?php echo esc_attr( $ai_app['code'] ); ?>"><?php esc_html_e( 'Copy', 'revertix' ); ?></button>
+										</div>
+									</div>
+								<?php endforeach; ?>
+							</div>
+						</li>
+						<li>
+							<?php esc_html_e( 'Ask your assistant, for example: "List my Revertix backups", "Is Revertix ready to make a backup on this site?" or "Make a full backup and tell me when it is done."', 'revertix' ); ?>
+						</li>
+					</ol>
+
+					<p class="revertix-hint">
+						<?php esc_html_e( 'The assistant acts with the rights of the user whose Application Password it uses. You can revoke that password at any time, or switch the options above off.', 'revertix' ); ?>
+					</p>
+					<p class="revertix-hint">
+						<?php esc_html_e( 'Not possible yet: the claude.ai and chatgpt.com websites, the ChatGPT and Gemini apps, and Microsoft Copilot. They cannot start an MCP server on your computer and only connect to online servers that sign in with OAuth, while the MCP Adapter signs in with Application Passwords. Use one of the apps above instead.', 'revertix' ); ?>
+					</p>
+				</details>
+			<?php endif; ?>
+		</section>
+
 		<!-- Uninstall -->
 		<section class="revertix-card">
 			<div class="revertix-card__head">

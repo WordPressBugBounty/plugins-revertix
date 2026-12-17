@@ -338,7 +338,7 @@ class Revertix_Admin_Bar {
 				'revertix-env',
 				// Colour the entire bar amber, with white text/icons.
 				'#wpadminbar{background:' . $amber . ' !important}'
-				. '#wpadminbar .ab-item,#wpadminbar a.ab-item,#wpadminbar>#wp-toolbar span.ab-label,#wpadminbar>#wp-toolbar span.noticon,#wpadminbar .ab-icon:before,#wpadminbar .ab-item:before{color:#fff !important}'
+				. '#wpadminbar .ab-item,#wpadminbar a.ab-item,#wpadminbar>#wp-toolbar span.ab-label,#wpadminbar>#wp-toolbar span.noticon,#wpadminbar .ab-icon,#wpadminbar .ab-icon:before,#wpadminbar .ab-item:before{color:#fff !important}'
 				. '#wpadminbar:not(.mobile)>#wp-toolbar li:hover>.ab-item,#wpadminbar:not(.mobile)>#wp-toolbar li.hover>.ab-item,#wpadminbar .ab-top-menu>li.hover>.ab-item{background:rgba(0,0,0,.18) !important;color:#fff !important}'
 				// Make the Staging badge itself pop (inverted: white pill).
 				. '#wpadminbar #wp-admin-bar-revertix-env>.ab-item{background:#fff !important;color:' . $amber . ' !important;font-weight:700}'

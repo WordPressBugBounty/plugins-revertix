@@ -45,24 +45,49 @@ class Revertix_Staging {
 	 * Lower-cased alphanumeric (so it is valid in a path, a URL and a SQL table
 	 * prefix). Empty names default to "staging"; collisions get a numeric suffix -
 	 * staging, staging1, staging2… - matching the requested default behaviour.
+	 * Long names are shortened so every staging table name stays within the
+	 * MySQL limit (see max_slug_length()).
 	 *
 	 * @param string $name Raw name from the user (may be empty).
 	 * @return string
 	 */
 	public static function make_slug( $name ) {
-		$base = strtolower( preg_replace( '/[^a-z0-9]/i', '', (string) $name ) );
+		$limit = self::max_slug_length();
+		$base  = substr( strtolower( preg_replace( '/[^a-z0-9]/i', '', (string) $name ) ), 0, $limit );
 		if ( '' === $base ) {
-			$base = 'staging';
+			$base = substr( 'staging', 0, $limit );
 		}
 
 		$slug = $base;
 		$n    = 1;
 		while ( self::slug_taken( $slug ) ) {
-			$slug = $base . $n;
+			$suffix = (string) $n;
+			$slug   = substr( $base, 0, max( 1, $limit - strlen( $suffix ) ) ) . $suffix;
 			++$n;
 		}
 
 		return $slug;
+	}
+
+	/**
+	 * The longest slug whose staging tables still fit MySQL's 64-character
+	 * limit for table names: "<prefix>stg<slug>_<table>" for this site's longest
+	 * table (WooCommerce has 44-character ones). Without this a longer name made
+	 * the copy fail half-way with "Identifier name ... is too long".
+	 *
+	 * @return int
+	 */
+	public static function max_slug_length() {
+		global $wpdb;
+
+		$longest = 0;
+		$plen    = strlen( $wpdb->prefix );
+		foreach ( Revertix_Database::site_tables() as $table ) {
+			$longest = max( $longest, strlen( $table ) - $plen );
+		}
+
+		// 64 - prefix - "stg" - "_" - longest table name without its prefix.
+		return max( 1, min( 40, 64 - $plen - 4 - $longest ) );
 	}
 
 	/**
@@ -125,6 +150,30 @@ class Revertix_Staging {
 	/* ---------------------------------------------------------------------
 	 * Registry
 	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Start building a new staging site.
+	 *
+	 * @param string $name       Requested name; it also becomes the folder/URL slug
+	 *                           (stage, stage1, ... when empty).
+	 * @param string $created_by Login of the user who asked for it.
+	 * @return Revertix_Staging_Job
+	 */
+	public static function start( $name, $created_by = '' ) {
+		$name = (string) $name;
+		$slug = self::make_slug( $name );
+		if ( '' === $name ) {
+			$name = $slug;
+		}
+
+		return Revertix_Staging_Job::create(
+			array(
+				'slug'       => $slug,
+				'name'       => $name,
+				'created_by' => (string) $created_by,
+			)
+		);
+	}
 
 	/**
 	 * All staging sites, newest first.

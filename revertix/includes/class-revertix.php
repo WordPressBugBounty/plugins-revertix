@@ -65,6 +65,11 @@ final class Revertix {
 
 		$this->ajax = new Revertix_Ajax();
 
+		// AI assistants: abilities (WordPress 6.9+, off until switched on in
+		// Settings) and the background runner for the jobs they start.
+		Revertix_AI_Jobs::init();
+		Revertix_Abilities::init();
+
 		// Public download links for export packages (front end + admin).
 		new Revertix_Share();
 

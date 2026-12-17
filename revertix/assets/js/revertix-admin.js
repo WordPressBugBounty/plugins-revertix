@@ -1877,6 +1877,74 @@
 			} );
 
 			this.initRolePicker();
+			this.initAi();
+		},
+
+		// AI assistants card: "start operations" needs "read"; copy buttons.
+		initAi: function () {
+			var read = el( 'revertix-set-ai-read' );
+			var actions = el( 'revertix-set-ai-actions' );
+			if ( read && actions && ! read.disabled ) {
+				read.addEventListener( 'change', function () {
+					actions.disabled = ! read.checked;
+					if ( ! read.checked ) {
+						actions.checked = false;
+					}
+				} );
+			}
+
+			var card = el( 'revertix-ai' );
+			if ( ! card ) {
+				return;
+			}
+
+			// One tab per AI app. Without JavaScript every app's steps stay visible.
+			var tabs = card.querySelectorAll( '[data-revertix-ai-app]' );
+			var panels = card.querySelectorAll( '[data-revertix-ai-panel]' );
+			var tabList = card.querySelector( '.revertix-ai-tabs' );
+			function showApp( key ) {
+				Array.prototype.forEach.call( tabs, function ( t ) {
+					var on = t.getAttribute( 'data-revertix-ai-app' ) === key;
+					t.setAttribute( 'aria-selected', on ? 'true' : 'false' );
+					t.classList.toggle( 'is-active', on );
+					t.tabIndex = on ? 0 : -1;
+				} );
+				Array.prototype.forEach.call( panels, function ( p ) {
+					p.hidden = p.getAttribute( 'data-revertix-ai-panel' ) !== key;
+				} );
+			}
+			if ( tabList && tabs.length ) {
+				tabList.hidden = false;
+				showApp( tabs[ 0 ].getAttribute( 'data-revertix-ai-app' ) );
+				tabList.addEventListener( 'keydown', function ( e ) {
+					if ( 'ArrowRight' !== e.key && 'ArrowLeft' !== e.key ) {
+						return;
+					}
+					var list = Array.prototype.slice.call( tabs );
+					var i = list.indexOf( document.activeElement );
+					if ( i < 0 ) {
+						return;
+					}
+					e.preventDefault();
+					var next = list[ ( i + ( 'ArrowRight' === e.key ? 1 : list.length - 1 ) ) % list.length ];
+					showApp( next.getAttribute( 'data-revertix-ai-app' ) );
+					next.focus();
+				} );
+			}
+
+			card.addEventListener( 'click', function ( e ) {
+				var tab = e.target.closest( '[data-revertix-ai-app]' );
+				if ( tab ) {
+					e.preventDefault();
+					showApp( tab.getAttribute( 'data-revertix-ai-app' ) );
+					return;
+				}
+				var btn = e.target.closest( '[data-revertix-copy]' );
+				if ( btn ) {
+					e.preventDefault();
+					copyText( btn.getAttribute( 'data-revertix-copy' ) );
+				}
+			} );
 		},
 
 		// Custom multi-select dropdown for the staging access roles.
@@ -1956,7 +2024,9 @@
 				notify_email_errors: 'revertix-set-notify-errors',
 				notify_email_warnings: 'revertix-set-notify-warnings',
 				notify_email_status: 'revertix-set-notify-status',
-				notify_email_html: 'revertix-set-notify-html'
+				notify_email_html: 'revertix-set-notify-html',
+				ai_read: 'revertix-set-ai-read',
+				ai_actions: 'revertix-set-ai-actions'
 			}
 		},
 

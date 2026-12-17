@@ -24,6 +24,25 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Revertix_Export_Job extends Revertix_Job {
 
 	/**
+	 * Arguments for a complete export: the whole database and every file area.
+	 *
+	 * @return array
+	 */
+	public static function full_args() {
+		return array(
+			'include_db'    => true,
+			'tables'        => array(),
+			'include_files' => true,
+			'file_areas'    => array_keys( Revertix_Filesystem::file_areas( 'export' ) ),
+			'exclude_names' => array(),
+			'plugins_mode'  => 'all',
+			'plugins'       => array(),
+			'themes_mode'   => 'all',
+			'themes'        => array(),
+		);
+	}
+
+	/**
 	 * {@inheritDoc}
 	 */
 	public static function type_slug() {
@@ -99,6 +118,8 @@ class Revertix_Export_Job extends Revertix_Job {
 				'store'         => 'package',
 				'label'         => '',
 				'safety'        => false,
+				// Started by an AI assistant (recorded on the backup entry).
+				'by_ai'         => false,
 			)
 		);
 
@@ -169,6 +190,7 @@ class Revertix_Export_Job extends Revertix_Job {
 			'store'          => ( 'backup' === $args['store'] ) ? 'backup' : 'package',
 			'label'          => (string) $args['label'],
 			'safety'         => (bool) $args['safety'],
+			'by_ai'          => (bool) $args['by_ai'],
 			'package_path'   => '',
 			'package_name'   => '',
 			'package_size'   => 0,
@@ -246,7 +268,10 @@ class Revertix_Export_Job extends Revertix_Job {
 			isset( $this->state['data']['exclude_names'] ) ? $this->state['data']['exclude_names'] : null
 		);
 
-		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! fclose( $fh ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			$this->fail( __( 'Could not write the file index.', 'revertix' ) );
+			return;
+		}
 
 		$this->state['data']['scan_stack']   = $result['stack'];
 		$this->state['data']['files_total'] += $result['files'];
@@ -341,7 +366,9 @@ class Revertix_Export_Job extends Revertix_Job {
 		}
 
 		if ( ! $this->state['data']['db_header'] ) {
-			fwrite( $fh, Revertix_Database::dump_header() );
+			if ( ! $this->dump_write( $fh, Revertix_Database::dump_header() ) ) {
+				return;
+			}
 			$this->state['data']['db_header'] = true;
 		}
 
@@ -353,8 +380,9 @@ class Revertix_Export_Job extends Revertix_Job {
 			$idx = $this->state['data']['table_idx'];
 
 			if ( $idx >= $total ) {
-				fwrite( $fh, Revertix_Database::dump_footer() );
-				fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+				if ( ! $this->dump_write( $fh, Revertix_Database::dump_footer() ) || ! $this->dump_close( $fh ) ) {
+					return;
+				}
 				$this->advance_stage();
 				return;
 			}
@@ -363,7 +391,9 @@ class Revertix_Export_Job extends Revertix_Job {
 
 			// Write the CREATE statement once, at the start of each table.
 			if ( 0 === $this->state['data']['row_offset'] ) {
-				fwrite( $fh, Revertix_Database::create_statement( $table ) );
+				if ( ! $this->dump_write( $fh, Revertix_Database::create_statement( $table ) ) ) {
+					return;
+				}
 			}
 
 			$chunk = Revertix_Database::dump_rows(
@@ -376,8 +406,8 @@ class Revertix_Export_Job extends Revertix_Job {
 				$this->state['data']['sql_repaired'] += (int) $chunk['repaired'];
 			}
 
-			if ( '' !== $chunk['sql'] ) {
-				fwrite( $fh, $chunk['sql'] );
+			if ( '' !== $chunk['sql'] && ! $this->dump_write( $fh, $chunk['sql'] ) ) {
+				return;
 			}
 
 			if ( $chunk['rows'] < Revertix_Database::rows_per_chunk() ) {
@@ -397,7 +427,39 @@ class Revertix_Export_Job extends Revertix_Job {
 			);
 		}
 
+		$this->dump_close( $fh );
+	}
+
+	/**
+	 * Append to the database dump. A short write (a full disk) ends the job:
+	 * carrying on would produce a package whose database is silently cut off.
+	 *
+	 * @param resource $fh   Open dump file.
+	 * @param string   $data SQL to append.
+	 * @return bool False when the job was failed (the handle is closed then).
+	 */
+	protected function dump_write( $fh, $data ) {
+		if ( strlen( $data ) === fwrite( $fh, $data ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			return true;
+		}
 		fclose( $fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$this->fail( __( 'Could not write the database dump. The disk may be full or the storage directory may not be writable.', 'revertix' ) );
+		return false;
+	}
+
+	/**
+	 * Close the database dump. Since PHP 8.6 fclose() also reports data it
+	 * could not flush to disk.
+	 *
+	 * @param resource $fh Open dump file.
+	 * @return bool False when the job was failed.
+	 */
+	protected function dump_close( $fh ) {
+		if ( fclose( $fh ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			return true;
+		}
+		$this->fail( __( 'Could not write the database dump. The disk may be full or the storage directory may not be writable.', 'revertix' ) );
+		return false;
 	}
 
 	/* ---------------------------------------------------------------------
@@ -409,7 +471,11 @@ class Revertix_Export_Job extends Revertix_Job {
 	 */
 	protected function step_manifest() {
 		$manifest = Revertix_Manifest::build( $this->state['data']['tables'] );
-		file_put_contents( $this->dir() . 'manifest.json', Revertix_Manifest::to_json( $manifest ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$json     = (string) Revertix_Manifest::to_json( $manifest );
+		if ( strlen( $json ) !== file_put_contents( $this->dir() . 'manifest.json', $json ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			$this->fail( __( 'Could not write the package manifest. The disk may be full or the storage directory may not be writable.', 'revertix' ) );
+			return;
+		}
 
 		$this->write_reference_wp_config();
 
@@ -695,12 +761,15 @@ class Revertix_Export_Job extends Revertix_Job {
 				'safety'  => $is_safety,
 				'parts'   => $parts,
 			);
+			if ( ! empty( $this->state['data']['by_ai'] ) ) {
+				$entry['by_ai'] = true;
+			}
 			Revertix_Backup::add( $entry );
 
 			/**
 			 * Fires once a backup (manual, scheduled or safety) is stored and
 			 * registered. Revertix PRO uses it to copy the backup to remote
-			 * storage.
+			 * storage. A backup an AI assistant started carries 'by_ai' => true.
 			 *
 			 * @param array $entry Backup registry entry.
 			 */
@@ -760,6 +829,13 @@ class Revertix_Export_Job extends Revertix_Job {
 		}
 
 		$this->complete( __( 'Export complete.', 'revertix' ) );
+
+		// The package is stored: remove the job's scratch folder now instead of
+		// leaving it for the periodic cleanup. It holds a plain copy of the
+		// database dump, and on servers that ignore .htaccess (nginx) only the
+		// folder name - the job id - would stand between it and the web.
+		// Downloads and the lists read the registries, not this folder.
+		Revertix_Filesystem::delete_tree( rtrim( $this->dir(), '/' ), rtrim( Revertix_Storage::sub_dir( 'tmp' ), '/' ) );
 	}
 
 	/**
@@ -772,12 +848,20 @@ class Revertix_Export_Job extends Revertix_Job {
 	}
 
 	/**
-	 * Alert (opt-in, Pro) when a backup job fails, on top of the base logging.
+	 * Alert (opt-in, Pro) when a backup job fails, on top of the base logging,
+	 * and remove the data the job had gathered (database dump, file list,
+	 * partial archive). Only the job state stays, so the error can be reported.
 	 *
 	 * @param string $message Error message.
 	 */
 	protected function fail( $message ) {
 		parent::fail( $message );
+
+		foreach ( array( 'database.sql', 'files-index.txt', 'manifest.json', 'wp-config.php', 'package.zip' ) as $file ) {
+			if ( is_file( $this->dir() . $file ) ) {
+				wp_delete_file( $this->dir() . $file );
+			}
+		}
 
 		if ( 'backups' === $this->store_sub() ) {
 			Revertix_Notify::send(

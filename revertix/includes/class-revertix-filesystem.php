@@ -275,8 +275,14 @@ class Revertix_Filesystem {
 						continue;
 					}
 
-					$size     = (int) filesize( $abs );
-					fwrite( $index_fh, $relative . "\t" . $size . "\n" );
+					$size = (int) filesize( $abs );
+					$line = $relative . "\t" . $size . "\n";
+					if ( strlen( $line ) !== fwrite( $index_fh, $line ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+						closedir( $handle );
+						throw new RuntimeException(
+							esc_html__( 'Could not write the file list. The disk may be full or the storage directory may not be writable.', 'revertix' )
+						);
+					}
 					++$files;
 					$bytes += $size;
 				}

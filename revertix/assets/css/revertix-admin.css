@@ -3309,3 +3309,83 @@
 .revertix-rb-vrow.is-installed .revertix-rb-vrow__dot {
 	background: var(--revertix-success);
 }
+
+/* Settings: AI assistants -------------------------------------------- */
+.revertix-ai-connect {
+	margin-top: 16px;
+	border-top: 1px solid var(--revertix-border);
+	padding-top: 12px;
+}
+.revertix-ai-connect > summary {
+	cursor: pointer;
+}
+.revertix-ai-steps {
+	margin: 12px 0 0 20px;
+	color: var(--revertix-text);
+}
+.revertix-ai-steps li {
+	margin-bottom: 12px;
+}
+.revertix-ai-steps a {
+	color: var(--revertix-primary);
+}
+.revertix-ai-label {
+	margin: 10px 0 6px;
+	color: var(--revertix-muted);
+}
+.revertix-ai-code {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+}
+.revertix-ai-code pre {
+	flex: 1;
+	margin: 0;
+	padding: 10px 12px;
+	background: var(--revertix-bg);
+	border: 1px solid var(--revertix-border);
+	border-radius: 8px;
+	overflow-x: auto;
+	white-space: pre;
+	font-size: 12px;
+	color: var(--revertix-text);
+}
+
+.revertix-ai-apps {
+	margin-top: 10px;
+}
+.revertix-ai-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 4px;
+}
+.revertix-ai-tabs[hidden] {
+	display: none;
+}
+.revertix-ai-tab {
+	padding: 5px 12px;
+	border: 1px solid var(--revertix-border);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--revertix-text);
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+.revertix-ai-tab:hover {
+	border-color: var(--revertix-muted);
+}
+.revertix-ai-tab.is-active {
+	background: var(--revertix-primary);
+	border-color: var(--revertix-primary);
+	color: var(--revertix-bg);
+	font-weight: 600;
+}
+.revertix-ai-tab:focus-visible {
+	outline: 2px solid var(--revertix-primary);
+	outline-offset: 2px;
+}
+.revertix-ai-panel[hidden] {
+	display: none;
+}

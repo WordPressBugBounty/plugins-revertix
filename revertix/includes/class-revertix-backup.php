@@ -19,6 +19,50 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Revertix_Backup {
 
+	/**
+	 * What a complete backup contains: the database and every backup file area.
+	 *
+	 * @return array{include_db:bool,file_areas:string[]}
+	 */
+	public static function full_parts() {
+		return array(
+			'include_db' => true,
+			'file_areas' => array_keys( Revertix_Filesystem::file_areas( 'backup' ) ),
+		);
+	}
+
+	/**
+	 * Start a backup job (an export stored in the backups folder).
+	 *
+	 * @param string     $label  Name shown in the list ('' = generated from the file name).
+	 * @param array|null $parts  array{include_db:bool,file_areas:string[]}; null = everything.
+	 * @param bool       $safety Whether this is an automatic safety backup.
+	 * @param bool       $by_ai  Whether an AI assistant started it (add-ons then
+	 *                           leave it alone: PRO does not copy it to remote
+	 *                           storage, where it could push older copies out).
+	 * @return Revertix_Export_Job
+	 */
+	public static function start( $label = '', $parts = null, $safety = false, $by_ai = false ) {
+		if ( null === $parts ) {
+			$parts = self::full_parts();
+		}
+
+		$areas = isset( $parts['file_areas'] ) ? array_values( (array) $parts['file_areas'] ) : array();
+
+		return Revertix_Export_Job::create(
+			array(
+				'include_db'    => ! empty( $parts['include_db'] ),
+				'tables'        => array(),
+				'include_files' => ! empty( $areas ),
+				'file_areas'    => $areas,
+				'store'         => 'backup',
+				'label'         => (string) $label,
+				'safety'        => (bool) $safety,
+				'by_ai'         => (bool) $by_ai,
+			)
+		);
+	}
+
 	const OPTION = 'revertix_backups';
 
 	/**

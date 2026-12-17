@@ -3,9 +3,9 @@ Contributors: nitramix, martinvalchev
 Donate link: https://nitramix.com/donate/
 Tags: backup, migration, staging, clone, restore
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,7 @@ Revertix is built to be careful with your data: before any destructive action (l
 *   **Rollback** - Roll a plugin or theme back to any earlier WordPress.org version straight from your dashboard, with an automatic safety snapshot taken first. You can also switch **WordPress itself** to an earlier release (or back up to a newer one) through WordPress' own updater, and pause automatic WordPress updates so the site stays on the version you chose.
 *   **Settings** - Control safety-backup retention, staging access, email notifications, and whether Revertix removes its data on uninstall.
 *   **System Info & Logs** - A built-in environment report and activity log make it easy to see what happened and to share details with support.
+*   **AI assistants (optional)** - Let an AI assistant - Claude, OpenAI Codex, Cursor, GitHub Copilot, Gemini CLI and others - check your backups and staging sites, read the log, and start a new backup when you ask it to. Off until you switch it on.
 
 = Built for big sites =
 
@@ -40,6 +41,38 @@ Revertix never tries to do everything in a single request. Cloning, backup, expo
 *   A **safety backup** is taken automatically before restoring a backup, so a restore is always reversible.
 *   Revertix always keeps your **most recent backup**, so you are never one click away from having nothing to restore.
 *   Staging copies are **login-protected** and visually badged, so you never mistake staging for live.
+
+= Use Revertix with AI assistants: Claude, OpenAI Codex, Cursor, GitHub Copilot, Gemini CLI and more =
+
+On WordPress 6.9 or newer, Revertix can offer its tools to AI assistants through the WordPress Abilities API and the Model Context Protocol (MCP). You can then ask things like "When was my last backup?", "Why did last night's export fail?" or "Make a full backup and tell me when it is done", and the assistant answers from your site.
+
+It is **off by default**. Under **Revertix > Settings > AI assistants** there are two switches: one lets an assistant *read* Revertix information, the other also lets it *start* a backup, an export package or a staging site.
+
+**What an assistant can do:** list backups, export packages and staging sites; check whether the site is ready for a backup (PHP, disk space, ZipArchive); read the Revertix log; see which plugins and themes have updates; start a backup, an export or a staging site, follow it while it runs in the background, and cancel an operation it started itself.
+
+**What an assistant can never do through Revertix:** restore a backup or import a package, delete anything, reset a staging site or push/pull it, roll back a plugin, theme or WordPress, change settings, clear the log, or create download links. Those always need you, in the Revertix screen.
+
+**Built-in limits:** only administrators can use it; only one Revertix operation runs at a time; at most 10 operations started by assistants a day; nothing starts without enough free disk space (and nothing at all on a server that does not report its free space); on a staging site assistants can only read. Answers never contain server paths, download links, e-mail addresses or secrets, and every use is written to the Revertix log.
+
+**How to connect an AI app** (the Settings screen shows every step with your site's address and user name already filled in, ready to copy):
+
+1. Install and activate the free **MCP Adapter** plugin from WordPress.org (Plugins > Add New, search for "MCP Adapter"). It lets AI apps talk to WordPress.
+2. In **Revertix > Settings > AI assistants**, switch on "Read Revertix information" (and, if you want, "Also start new backups, migration packages and staging sites"), then save.
+3. In **Users > Profile > Application Passwords**, create a password named for example "AI assistant". Copy it - it is shown only once. Your normal password is never used.
+4. Add the site to your AI app. Every app below starts a small connector (`@automattic/mcp-wordpress-remote`) on your computer, so it needs [Node.js](https://nodejs.org/) 18 or newer. Use your own site address, user name and the Application Password:
+    * **Claude Code** - run in a terminal: `claude mcp add my-site -e "WP_API_URL=https://example.com/wp-json/mcp/mcp-adapter-default-server" -e "WP_API_USERNAME=your-user" -e "WP_API_PASSWORD=xxxx xxxx xxxx xxxx xxxx xxxx" -- npx -y @automattic/mcp-wordpress-remote@latest`
+    * **Claude Desktop** - Settings > Developer > Edit Config, add the `mcpServers` block from the Settings screen, restart Claude Desktop.
+    * **OpenAI Codex** (CLI and IDE extension) - run in a terminal: `codex mcp add my-site --env "WP_API_URL=https://example.com/wp-json/mcp/mcp-adapter-default-server" --env "WP_API_USERNAME=your-user" --env "WP_API_PASSWORD=xxxx xxxx xxxx xxxx xxxx xxxx" -- npx -y @automattic/mcp-wordpress-remote@latest`
+    * **Cursor** - Cursor Settings > MCP > Add new global MCP server (`~/.cursor/mcp.json`), add the same `mcpServers` block.
+    * **VS Code with GitHub Copilot** - Command Palette > "MCP: Open User Configuration", add the `servers` block from the Settings screen, then use Copilot Chat in Agent mode.
+    * **Windsurf** - Windsurf Settings > Cascade > MCP servers > View raw config (`~/.codeium/windsurf/mcp_config.json`), add the `mcpServers` block.
+    * **Gemini CLI** - add the `mcpServers` block to `~/.gemini/settings.json`, then check it with `/mcp`.
+    * **Any other app that supports local (stdio) MCP servers** - command `npx -y @automattic/mcp-wordpress-remote@latest` with the environment variables `WP_API_URL`, `WP_API_USERNAME` and `WP_API_PASSWORD`.
+5. Ask your assistant, for example: "List my Revertix backups".
+
+The assistant acts with the rights of the user whose Application Password it uses. To stop it, revoke that password or switch the options off again - switching them off also stops any operation an assistant already started.
+
+**Not possible yet:** the claude.ai and chatgpt.com websites, the ChatGPT and Gemini apps and Microsoft Copilot. They cannot start a connector on your computer and only connect to online servers that sign in with OAuth, while the MCP Adapter signs in with Application Passwords.
 
 = Perfect for =
 
@@ -111,7 +144,7 @@ The address contains 43 random characters, so it cannot be guessed, and it is ne
 No. Staging copies are login-protected, and a badge in the admin bar makes it obvious you are on staging and not on live.
 
 = Does Revertix phone home or send my data anywhere? =
-No. The free plugin does not send your content to any external service. Version history for the Rollback feature is fetched from the official WordPress.org API, the same source WordPress itself uses.
+No. The free plugin does not send your content to any external service. Version history for the Rollback feature is fetched from the official WordPress.org API, the same source WordPress itself uses. If you switch on the optional AI assistants feature, an assistant you connected yourself can ask your site for Revertix information; what it reads then goes to that assistant's provider. Revertix itself still sends nothing.
 
 = How do I migrate my site to another host? =
 Create an export package under Export / Import and download the `.zip`. Install Revertix on the destination site and import that package. The whole database and file set are moved for you.
@@ -143,6 +176,15 @@ Not with the free plugin - it keeps backups on your own server and never sends t
 = Is there a Pro version? =
 Yes. The separate Revertix PRO add-on provides push/pull sync between staging and live, scheduled automatic backups, off-site backups to Google Drive or your own FTP/SFTP server, snapshots for premium/custom plugins & themes, staging access control, and priority support. See [nitramix.com](https://nitramix.com/).
 
+= Can I use Revertix with Claude, ChatGPT, Copilot or another AI assistant? =
+Yes, on WordPress 6.9 or newer, with any AI app that can use local MCP servers: Claude Code, Claude Desktop, OpenAI Codex, Cursor, VS Code with GitHub Copilot, Windsurf, Gemini CLI and others. Switch it on under **Revertix > Settings > AI assistants**, install the free MCP Adapter plugin, create an Application Password and add your site to the app. The steps are in the description above and, with your site's details filled in, on the Settings screen.
+
+= Can an AI assistant break my site through Revertix? =
+It cannot restore, import, delete, roll back, push, change settings or create download links - Revertix does not offer those to assistants at all. It can only read information and, if you allow it, start a new backup, export package or staging site, one at a time, at most 10 a day, and only when there is enough free disk space. Every use is in the Revertix log.
+
+= Why can I not connect from the claude.ai or chatgpt.com website? =
+WordPress' MCP Adapter signs in with Application Passwords. The claude.ai and chatgpt.com websites (and the ChatGPT and Gemini apps) only connect to online servers that sign in with OAuth, so they cannot use it yet. Connect through Claude Desktop, Claude Code, OpenAI Codex, Cursor, VS Code or another app from the list instead.
+
 = Does uninstalling remove my data? =
 Only if you ask it to. Under **Revertix > Settings** there is a "Remove data on uninstall" option (off by default), so your settings and logs are kept unless you opt in.
 
@@ -153,6 +195,7 @@ Only if you ask it to. Under **Revertix > Settings** there is a "Remove data on 
 3. Export / Import - package your whole site and migrate it
 4. Rollback - roll plugins and themes back to an earlier version
 5. Settings - retention, staging access, notifications and uninstall
+6. Al assistants
 
 == Disclaimer ==
 
@@ -163,6 +206,17 @@ While Revertix is built to be safe - it takes an automatic safety backup before 
 Always keep your own independent, off-site backups, and test major operations (imports, restores, migrations) on a staging copy before running them on a live site. The Software is provided "AS IS", without warranty of any kind, as set out in the GNU General Public License under which it is distributed.
 
 == Changelog ==
+
+= 1.0.5 =
+* **Added:** optional support for AI assistants such as Claude, through the WordPress Abilities API (WordPress 6.9 or newer, with the free MCP Adapter plugin). An assistant can list backups, packages and staging sites, check whether the site is ready for a backup, read the log and, if you allow it, start a backup, an export or a staging site and follow it in the background. It can never restore, import, delete, roll back, push/pull or change settings. Off by default - switch it on under Settings > AI assistants, where ready-to-copy steps are shown for Claude Code, Claude Desktop, OpenAI Codex, Cursor, VS Code with GitHub Copilot, Windsurf and Gemini CLI.
+* **Fixed:** creating a staging site with a longer name could stop half-way on sites with long table names (WooCommerce, for example) with "Identifier name is too long". The name is now shortened for the staging folder and address when needed; the name you typed is kept.
+* **Fixed:** running out of disk space while exporting the database, listing files or writing the package details now stops the job with a clear message, instead of producing a package that looks complete but is not.
+* **Fixed:** two browser tabs (or a tab and a background task) could work on the same job at once and do the same part twice. A job is now worked on by one request at a time, and cancelling waits for the step that is running.
+* **Fixed:** on WordPress 7.2 the admin-bar icons on a staging site are white again.
+* **Improved:** ready for PHP 8.6 - saving a job's progress checks that the file was written in full.
+* **Improved:** a finished export or backup now removes its working copy of the database right away, instead of leaving it in the temporary folder for up to a day. A failed one removes it too.
+* Tested with WordPress 7.2
+**Release date: December 17, 2026**
 
 = 1.0.4 =
 * **Security:** fixed a PHP Object Injection vulnerability. Text stored in the database by anyone, including an anonymous visitor's comment, could be turned into a live PHP object when a staging site was created, a package was imported or (with Revertix PRO) a push/pull ran. Revertix now serialized data without ever creating objects from it.
@@ -201,6 +255,9 @@ Always keep your own independent, off-site backups, and test major operations (i
 **Release date: July 24, 2026**
 
 == Upgrade Notice ==
+
+= 1.0.5 =
+New, optional: let AI assistants such as Claude check your backups and start new ones (off by default). Fixes for staging sites with long names and for full disks during an export. Revertix PRO users: update Revertix PRO to 1.0.5 at the same time.
 
 = 1.0.3 =
 Roll WordPress itself back to an earlier release, and a fix for a 403 error on wp-admin after an import on some hosts (cPanel). Update Revertix PRO to 1.0.3 at the same time.
